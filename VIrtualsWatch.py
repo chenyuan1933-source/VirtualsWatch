@@ -14,6 +14,7 @@ Virtuals Protocol 打新监控脚本
 import requests
 import time
 from datetime import datetime, timezone
+from urllib.parse import quote, urlparse
 
 # 整点汇报时间窗口：19:00 ~ 23:30
 SUMMARY_START_HOUR = 19
@@ -27,6 +28,7 @@ SUMMARY_END_MINUTE = 30
 #    TelegramChatID   → Telegram Chat ID
 #    Feishubot        → 飞书 Webhook 地址
 #    FeishubotMY      → 飞书签名密钥
+#    XBearerToken     → X API Bearer Token（可选，用于获取粉丝数）
 # ============================================================
 
 import os
@@ -35,6 +37,7 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TelegramBotAPI", "")
 TELEGRAM_CHAT_ID   = os.environ.get("TelegramChatID", "")
 FEISHU_WEBHOOK     = os.environ.get("Feishubot", "")
 FEISHU_SECRET      = os.environ.get("FeishubotMY", "")
+X_BEARER_TOKEN     = os.environ.get("XBearerToken", "")
 
 # ── 告警条件 ──────────────────────────────────────────────────
 MAX_HOURS    = 2     # 上线时间不超过 N 小时
@@ -66,25 +69,78 @@ hour_stats: dict = {
     "total_seen": 0,   # 本小时扫描到的代币总数
 }
 
+# key: X 用户名, value: 首次告警时抓到的粉丝数（失败则为 None）
+# 同一程序运行期间只抓一次，后续里程碑推送始终复用首次结果。
+_x_followers_cache: dict = {}
+
 
 # ─── Virtuals API ────────────────────────────────────────────
 
-def fetch_new_agents(page_size: int = 50) -> list:
+def _agent_age_hours(raw: dict):
+    """返回项目上线小时数；时间缺失时返回 None。"""
+    attr = raw.get("attributes", raw)
+    created_raw = attr.get("launchedAt") or attr.get("createdAt")
+    if not created_raw:
+        return None
+    try:
+        created_dt = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+        return (datetime.now(timezone.utc) - created_dt).total_seconds() / 3600
+    except (TypeError, ValueError):
+        return None
+
+
+def _fetch_agents_page(page: int, page_size: int) -> list:
+    # pageSize=50 近期会触发 Virtuals 服务端 500；40 是已验证的安全上限。
+    # 图片不参与监控，移除 populate=image 可减少接口负载和失败概率。
     params = {
         "filters[status][$eq]": "1",
         "sort[0]": "createdAt:desc",
         "pagination[pageSize]": page_size,
-        "pagination[page]": 1,
-        "populate[0]": "image",
+        "pagination[page]": page,
     }
+    resp = requests.get(
+        f"{API_BASE}/virtuals",
+        headers=HEADERS,
+        params=params,
+        timeout=15,
+    )
+    resp.raise_for_status()
+    data = resp.json().get("data", [])
+    return data if isinstance(data, list) else []
+
+
+def fetch_new_agents(page_size: int = 40) -> list:
+    safe_size = min(max(int(page_size), 1), 40)
+
     try:
-        resp = requests.get(f"{API_BASE}/virtuals", headers=HEADERS,
-                            params=params, timeout=15)
-        resp.raise_for_status()
-        return resp.json().get("data", [])
-    except requests.RequestException as e:
-        print(f"[{now()}] ⚠️  API 请求失败: {e}")
-        return []
+        agents = _fetch_agents_page(1, safe_size)
+    except (requests.RequestException, ValueError) as first_error:
+        # 服务端暂时不接受较大页面时，立即降到20条再试一次。
+        fallback_size = min(safe_size, 20)
+        if fallback_size == safe_size:
+            print(f"[{now()}] ⚠️  API 请求失败: {first_error}")
+            return []
+        print(
+            f"[{now()}] ⚠️  API 首次请求失败，"
+            f"降级为 {fallback_size} 条重试: {first_error}"
+        )
+        try:
+            agents = _fetch_agents_page(1, fallback_size)
+            safe_size = fallback_size
+        except (requests.RequestException, ValueError) as fallback_error:
+            print(f"[{now()}] ⚠️  API 降级请求仍失败: {fallback_error}")
+            return []
+
+    # 如果第一页最后一个项目仍在监控时间窗内，再取第二页，避免高峰漏报。
+    if len(agents) == safe_size:
+        oldest_age = _agent_age_hours(agents[-1])
+        if oldest_age is None or oldest_age <= MAX_HOURS + 0.5:
+            try:
+                agents.extend(_fetch_agents_page(2, safe_size))
+            except (requests.RequestException, ValueError) as e:
+                print(f"[{now()}] ⚠️  API 第二页请求失败，继续处理第一页: {e}")
+
+    return agents
 
 
 # 设为 True 可打印第一条原始数据，用于排查字段名
@@ -134,6 +190,150 @@ def get_virtual_price() -> float:
     return _virtual_price_cache["price"] or 0.0
 
 
+def _social_value(socials: dict, *names):
+    """兼容 Virtuals API 社交字段的不同大小写。"""
+    if not isinstance(socials, dict):
+        return ""
+    lowered = {str(k).lower(): v for k, v in socials.items()}
+    for name in names:
+        value = lowered.get(name.lower())
+        if value:
+            return value
+    return ""
+
+
+def _as_nonnegative_int(value):
+    try:
+        number = int(value)
+        return number if number >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_x_profile(attr: dict) -> tuple:
+    """从 Virtuals 数据中提取项目方 X 地址、用户名及可用的粉丝数。"""
+    socials = attr.get("socials") or {}
+    links = socials.get("VERIFIED_LINKS") or socials.get("verified_links") or {}
+    usernames = (
+        socials.get("VERIFIED_USERNAMES")
+        or socials.get("verified_usernames")
+        or {}
+    )
+
+    x_url = _social_value(links, "TWITTER", "X")
+    username = _social_value(usernames, "TWITTER", "X")
+
+    # 兼容部分接口直接把字段放在 agent 根节点。
+    x_url = x_url or attr.get("twitterUrl") or attr.get("xUrl") or ""
+    username = (
+        username
+        or attr.get("twitterUsername")
+        or attr.get("xUsername")
+        or ""
+    )
+
+    if x_url and not username:
+        try:
+            path = urlparse(str(x_url)).path.strip("/")
+            if path:
+                username = path.split("/")[0]
+        except ValueError:
+            pass
+
+    username = str(username).strip().lstrip("@")
+    if username and not x_url:
+        x_url = f"https://x.com/{username}"
+
+    follower_candidates = (
+        attr.get("twitterFollowerCount"),
+        attr.get("twitterFollowers"),
+        attr.get("xFollowerCount"),
+        attr.get("xFollowers"),
+        socials.get("twitterFollowerCount"),
+        socials.get("twitterFollowers"),
+        socials.get("xFollowerCount"),
+        socials.get("xFollowers"),
+    )
+    followers = next(
+        (count for value in follower_candidates
+         if (count := _as_nonnegative_int(value)) is not None),
+        None,
+    )
+    return str(x_url), username, followers
+
+
+def fetch_x_followers(username: str):
+    """首次告警时获取一次粉丝数，之后永久复用本次运行的缓存。"""
+    if not username:
+        return None
+
+    cache_key = username.lower()
+    if cache_key in _x_followers_cache:
+        return _x_followers_cache[cache_key]
+
+    followers = None
+    encoded_username = quote(username, safe="")
+
+    # 配置了 Token 时优先使用官方 X API。
+    if X_BEARER_TOKEN:
+        try:
+            resp = requests.get(
+                f"https://api.x.com/2/users/by/username/{encoded_username}",
+                headers={"Authorization": f"Bearer {X_BEARER_TOKEN}"},
+                params={"user.fields": "public_metrics"},
+                timeout=8,
+            )
+            if resp.status_code == 200:
+                followers = _as_nonnegative_int(
+                    resp.json().get("data", {})
+                    .get("public_metrics", {})
+                    .get("followers_count")
+                )
+        except requests.RequestException as e:
+            print(f"[{now()}] ⚠️  官方 X 粉丝数接口失败: {e}")
+
+    # 未配置 Token 或官方接口失败时，使用公开的 FxTwitter 兼容接口。
+    if followers is None:
+        try:
+            resp = requests.get(
+                f"https://api.fxtwitter.com/{encoded_username}",
+                headers={
+                    "Accept": "application/json",
+                    "User-Agent": "VirtualsWatch/1.0",
+                },
+                timeout=6,
+            )
+            if resp.status_code == 200:
+                user_data = resp.json().get("user") or {}
+                followers = _as_nonnegative_int(
+                    user_data.get("followers")
+                    if user_data.get("followers") is not None
+                    else user_data.get("followers_count")
+                )
+        except (requests.RequestException, ValueError) as e:
+            print(f"[{now()}] ⚠️  X 粉丝数抓取失败: {e}")
+
+    _x_followers_cache[cache_key] = followers
+    if followers is not None:
+        print(f"[{now()}] 🐦 @{username} 首次粉丝数: {followers}")
+    else:
+        print(f"[{now()}] ⚠️  @{username} 首次粉丝数未获取到，后续不再抓取")
+    return followers
+
+
+def ensure_x_followers(agent: dict):
+    """仅在首次告警时抓取，之后所有推送复用第一次的数据。"""
+    username = agent.get("x_username", "")
+    if not username:
+        return
+
+    cache_key = username.lower()
+    if agent.get("x_followers") is not None:
+        _x_followers_cache.setdefault(cache_key, agent["x_followers"])
+    else:
+        agent["x_followers"] = fetch_x_followers(username)
+
+
 def parse_agent(agent: dict):
     global _debug_printed
     try:
@@ -158,6 +358,7 @@ def parse_agent(agent: dict):
         mcap         = mcap_virtual * get_virtual_price()
         liquidity   = float(attr.get("liquidityUsd") or 0)
         token_addr  = attr.get("preToken") or attr.get("tokenAddress") or ""
+        x_url, x_username, x_followers = parse_x_profile(attr)
         # numeric_id 用于拼接 Virtuals 官网链接（/prototypes/{id}）
         numeric_id  = attr.get("id") or agent.get("id") or ""
         agent_id    = str(numeric_id) or attr.get("uid", "")
@@ -173,6 +374,8 @@ def parse_agent(agent: dict):
             "hours_since": hours_since, "holders": holders,
             "mcap": mcap, "liquidity": liquidity,
             "token_addr": token_addr, "numeric_id": str(numeric_id),
+            "x_url": x_url, "x_username": x_username,
+            "x_followers": x_followers,
         }
     except Exception as e:
         print(f"[{now()}] ⚠️  解析失败: {e}")
@@ -222,6 +425,11 @@ def fmt_usd(m: float) -> str:
     if m >= 1_000:     return f"${m/1_000:.1f}K"
     return f"${m:.0f}"
 
+def fmt_count(n: int) -> str:
+    if n >= 1_000_000: return f"{n/1_000_000:.1f}M"
+    if n >= 1_000:     return f"{n/1_000:.1f}K"
+    return str(n)
+
 def fmt_link(agent: dict) -> str:
     """统一使用 app.virtuals.io/virtuals/{numeric_id} 格式。"""
     if agent.get("numeric_id"):
@@ -240,6 +448,19 @@ def send_telegram(agent: dict) -> bool:
         return False
 
     addr = agent["token_addr"] or "暂无"
+    x_line = ""
+    if agent.get("x_url"):
+        x_name = (
+            f"@{agent['x_username'].replace('_', chr(92) + '_')}"
+            if agent.get("x_username") else "项目方 X"
+        )
+        followers = agent.get("x_followers")
+        follower_text = (
+            f"（粉丝 {fmt_count(followers)}）"
+            if followers is not None else ""
+        )
+        x_line = f"🐦 X: [{x_name}]({agent['x_url']}) {follower_text}\n"
+
     text = (
         f"🚨 *Virtuals 打新告警*\n"
         f"━━━━━━━━━━━━━━\n"
@@ -248,6 +469,7 @@ def send_telegram(agent: dict) -> bool:
         f"👥 持有人数: {agent['holders']} 人\n"
         f"📈 FDV: {fmt_mcap(agent['mcap'])}\n"
         f"💧 流动性: {fmt_usd(agent['liquidity'])}\n"
+        f"{x_line}"
         f"📋 合约地址: `{addr}`\n"
         f"━━━━━━━━━━━━━━\n"
         f"[在 Virtuals 查看]({fmt_link(agent)})"
@@ -304,6 +526,35 @@ def send_feishu(agent: dict) -> bool:
             "type": "default",
             "url": dex_link
         })
+    if agent.get("x_url"):
+        action_buttons.append({
+            "tag": "button",
+            "text": {"tag": "plain_text", "content": "项目方 X →"},
+            "type": "default",
+            "url": agent["x_url"]
+        })
+
+    x_fields = []
+    if agent.get("x_url"):
+        x_name = (
+            f"@{agent['x_username']}"
+            if agent.get("x_username") else "项目方 X"
+        )
+        followers = agent.get("x_followers")
+        follower_text = (
+            f"\n粉丝 {fmt_count(followers)}"
+            if followers is not None else ""
+        )
+        x_fields.append({
+            "is_short": True,
+            "text": {
+                "tag": "lark_md",
+                "content": (
+                    f"**🐦 项目方 X**\n"
+                    f"[{x_name}]({agent['x_url']}){follower_text}"
+                )
+            }
+        })
 
     card = {
         "config": {"wide_screen_mode": True},
@@ -340,7 +591,7 @@ def send_feishu(agent: dict) -> bool:
                         "text": {"tag": "lark_md",
                                  "content": f"**👥 持有人数**\n{agent['holders']} 人"}
                     },
-                ]
+                ] + x_fields
             },
             {
                 "tag": "div",
@@ -561,6 +812,7 @@ def run():
                   f"上线 {fmt_time(agent['hours_since']):<10} 持有人 {agent['holders']}")
 
             if alert:
+                ensure_x_followers(agent)
                 alerted_milestones[agent["id"]] = milestone
                 triggered_this_round.append(agent)
                 # 记入本小时统计
