@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtuals · 狙击税统计</title>
+<style>
+:root{color-scheme:light;--ink:#19362f;--muted:#687b73;--line:#dbe5de;--green:#226b52;--paper:#fbfcf8}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:50px 26px 70px}.brand{font-size:12px;letter-spacing:3px;color:var(--green);font-weight:700}h1{font-size:34px;letter-spacing:-1px;margin:12px 0 8px}p{margin:0;color:var(--muted)}
+form{margin:30px 0 18px;border:1px solid var(--line);background:white;border-radius:14px;padding:24px;box-shadow:0 5px 28px #17372d06}label{display:block;font-weight:600;font-size:13px;margin-bottom:8px}.row{display:flex;gap:10px}input{flex:1;min-width:0;font:14px ui-monospace,monospace;padding:13px 15px;border:1px solid #c9d7cf;border-radius:8px;color:var(--ink);background:#fcfdfb}input:focus{outline:2px solid #a3c8b3;outline-offset:1px}button{border:0;border-radius:8px;background:var(--green);color:white;font-size:14px;padding:12px 24px;cursor:pointer;font-weight:600}button:disabled{opacity:.5;cursor:wait}details{margin-top:16px}summary{font-size:13px;color:var(--muted);cursor:pointer}details input{width:100%;margin-top:8px}.status{min-height:28px;color:var(--green);font-size:14px}.status.error{color:#ad4635}.spinner{display:inline-block;width:12px;height:12px;border:2px solid #b4cbbd;border-top-color:var(--green);border-radius:50%;animation:spin 1s linear infinite;margin-right:8px}@keyframes spin{to{transform:rotate(360deg)}}
+#result{display:none;margin-top:22px}.project{display:flex;justify-content:space-between;gap:12px;align-items:baseline}h2{font-size:24px;margin:0}.badge{font-size:12px;padding:4px 10px;border:1px solid #cbded2;border-radius:24px;white-space:nowrap}.meta{font-size:13px;margin-top:9px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:22px 0}.card{background:white;border:1px solid var(--line);padding:22px;border-radius:12px}.card.primary{background:#edf5ec;border-color:#bad0bb}.card label{color:var(--muted);font-weight:500}.amount{font:600 28px/1.5 -apple-system,sans-serif;letter-spacing:-.7px}.unit{color:var(--muted);font-size:12px}.note{background:#f5f1e5;border:1px solid #e5dcc3;border-radius:10px;padding:15px 18px;font-size:13px;color:#756746;margin-bottom:24px}.note p{color:inherit;margin:2px 0}.toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.toolbar h3{font-size:16px;margin:0}.toolbar a,a{color:var(--green);text-decoration:none}.toolbar a{font-size:13px}a:hover{text-decoration:underline}.tablewrap{max-height:460px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:white}table{width:100%;border-collapse:collapse;font-size:13px}th{position:sticky;top:0;background:#f0f4ed;text-align:left;font-weight:500;color:var(--muted)}td,th{padding:11px 14px;border-bottom:1px solid #edf1eb;white-space:nowrap}td.money{font-variant-numeric:tabular-nums;text-align:right}footer{margin-top:22px;font-size:12px;color:var(--muted)}#blank{padding:70px 10px;text-align:center;color:#9baaa0}.filters{display:flex;gap:8px;margin:10px 0}.filters button{background:#e9eee6;color:var(--ink);padding:7px 12px;font-weight:400;font-size:12px}.filters button.active{background:var(--green);color:white}
+@media(max-width:700px){main{padding:28px 16px}.row{flex-direction:column}.cards{grid-template-columns:1fr}.project{align-items:center}h1{font-size:28px}.amount{font-size:26px}form{padding:18px}}
+.forecast{border:1px solid var(--line);border-radius:14px;background:white;padding:22px;margin:0 0 20px}.forecast h3{margin:0;font-size:18px}.forecast-grid{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:24px;margin:20px 0 16px}.forecast .value{font-size:23px;font-weight:600;line-height:1.5}.forecast .small{font-size:12px;color:var(--muted)}.forecast .pause{color:#a6532b}.monitorbar{display:flex;align-items:center;gap:12px;margin-bottom:10px}.monitorbar button{padding:9px 14px;font-size:12px;background:#edf2eb;color:var(--ink)}.eventwrap{max-height:240px;margin-bottom:24px}.eventwrap td{white-space:normal;min-width:110px}.eventwrap td.detail{min-width:320px}.forecast details{font-size:13px;color:var(--muted)}@media(max-width:700px){.forecast-grid{grid-template-columns:1fr;gap:16px}.monitorbar{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body><main>
+<div class="brand">VIRTUALS / ON-CHAIN RECEIPTS</div>
+<h1>狙击税，到底收了多少？</h1>
+<p>按项目核对收款与回购，逐笔保留链上证据。</p>
+<form id="query"><label for="ca">项目 CA</label><div class="row"><input id="ca" required value="0x6457dA6FCA3C807b7f430770DbBe8aB5a767234A" spellcheck="false" placeholder="0x…"><button id="submit" type="submit">查询税收</button></div>
+<details><summary>收款地址 · 已填入你提供的回购钱包</summary><input id="collector" aria-label="收款地址" value="0x32487287c65f11d53bbca89c2472171eb09bf337" spellcheck="false"></details>
+</form>
+<div id="status" class="status" aria-live="polite"></div>
+<div id="blank">输入项目合约，查看税期实收、回购支出和交易明细。<br><small>支持 Base / Robinhood / Arc 的 BONDING_V5 项目。首次查询可能需要数分钟。</small></div>
+<section id="result">
+<div class="project"><h2 id="name"></h2><span class="badge" id="chain"></span></div>
+<div class="meta" id="window"></div><div class="meta" id="snapshot"></div>
+<div class="cards">
+<div class="card primary"><label>狙击税 · 税期实收</label><div class="amount" id="tax"></div><div class="unit" id="taxunit"></div></div>
+<div class="card"><label>回购累计支出</label><div class="amount" id="spent"></div><div class="unit" id="spentunit"></div></div>
+<div class="card"><label>累计回购项目代币</label><div class="amount" id="tokens"></div><div class="unit" id="tokenunit"></div></div>
+</div>
+<section class="forecast" aria-label="回购续航预估">
+<h3>回购续航 · 条件预估</h3>
+<div class="forecast-grid">
+<div><label>按近期节奏还能支持多久</label><div class="value" id="remaining">等待计算</div><div class="small" id="eta"></div><div class="small" id="estimate-range"></div></div>
+<div><label>近期典型回购节奏</label><div class="value" id="cadence">—</div><div class="small" id="cadence-detail"></div><div class="small" id="typical-tokens"></div><div class="small" id="confidence"></div></div>
+<div><label>模型账面差额 · 非钱包余额</label><div class="value" id="budget">—</div><div class="small" id="budget-detail"></div><div class="small" id="buyback-times"></div></div>
+</div>
+<div class="monitorbar"><button type="button" id="monitor-toggle" disabled>开启节奏监控</button><p class="small" id="monitor-status">程序运行时每60秒检查一次；异常只在变化时提醒。</p></div>
+<details><summary>计算方法与提醒规则</summary><p>模型差额＝税期内指定地址实收－已识别回购支出；假设税款全部用于本项目回购，不计未结算税款、税期外入账及其他资金用途。续航＝模型差额÷近期计价币支出速度（如VIRTUAL）。近期使用最多20笔中位数，至少5笔才估算；范围仅是近期支出速度10%–90%分位情景，不是概率保证。</p><p>单笔金额、代币到手数量或间隔偏离中位数≥50%，或连续3笔偏离此前节奏≥30%时记录提醒。间隔变化还需超过10秒，减少正常抖动。超过正常间隔3倍且至少5分钟未见回购时提示疑似暂停；恢复也提醒。同一变化去重，历史记录不补发；长间断后需重新积累5笔样本。</p></details>
+</section>
+<div class="note" id="notes"></div>
+<div class="toolbar"><h3>回购节奏变化记录 <small id="event-count"></small></h3><a id="rhythm-csv" download="回购节奏变化.csv">导出变化记录 ↗</a></div>
+<div class="tablewrap eventwrap"><table><thead><tr><th>事件/阈值时间（北京）</th><th>变化</th><th>说明</th><th>飞书提醒</th></tr></thead><tbody id="events"></tbody></table></div>
+<div class="toolbar"><h3>逐笔明细</h3><a id="csv" download="狙击税明细.csv">导出 CSV ↗</a></div>
+<div class="filters"><button type="button" data-filter="all" class="active">全部</button><button type="button" data-filter="tax">税期实收</button><button type="button" data-filter="buyback">回购支出</button><button type="button" data-filter="late">税期外入账</button></div>
+<div class="tablewrap"><table><thead><tr><th>类型</th><th>北京时间</th><th style="text-align:right">金额</th><th>交易证据</th></tr></thead><tbody id="rows"></tbody></table></div>
+<footer>只读查询，不需要钱包、私钥或 Bearer Token。收款地址由你提供；程序不对其官方身份作独立认证。<br>同一钱包服务多个项目，因此钱包总余额不等于该项目剩余税款。链节点请求失败会明确报错。</footer>
+</section>
+</main><script>
+const $=id=>document.getElementById(id);let current=null,filter='all',monitorEnabled=false,monitorBusy=false;
+const n=x=>Number(x).toLocaleString('en-US',{maximumFractionDigits:6});
+const duration=s=>s==null?'—':s<60?'不足1分钟':s<3600?'约'+Math.round(s/60)+'分钟':'约'+(s/3600).toFixed(1)+'小时';
+function status(message,error=false,spin=false){$('status').className='status'+(error?' error':'');$('status').replaceChildren();if(spin){let s=document.createElement('span');s.className='spinner';$('status').append(s)}$('status').append(document.createTextNode(message))}
+function renderRows(){let data=current.evidence.filter(r=>filter==='all'||(filter==='tax'&&r.kind==='税期实收')||(filter==='buyback'&&r.kind.startsWith('回购'))||(filter==='late'&&r.kind.startsWith('税期外')));$('rows').replaceChildren();for(let r of data){let tr=document.createElement('tr');for(let t of [r.kind,r.time,n(r.amount)+' '+r.currency]){let td=document.createElement('td');td.textContent=t;if(tr.children.length===2)td.className='money';tr.append(td)}let td=document.createElement('td'),a=document.createElement('a');a.href=r.link;a.target='_blank';a.rel='noopener';a.textContent=r.tx.slice(0,10)+'…'+r.tx.slice(-6);td.append(a);tr.append(td);$('rows').append(tr)}if(!data.length){let tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent='该类别暂无记录';tr.append(td);$('rows').append(tr)}}
+function renderModel(r){
+ let m=r.buyback_model;if(!m){$('remaining').textContent='刷新后计算';return}
+ $('remaining').textContent=m.remaining_seconds!=null?duration(m.remaining_seconds):m.status==='paused'?'疑似暂停':m.status==='insufficient'?'样本不足':m.label;
+ $('remaining').classList.toggle('pause',m.status==='paused');
+ $('eta').textContent=m.estimated_end?'预估至 '+m.estimated_end.slice(0,16)+'（北京）':'不作持续回购倒计时，也不推算结束时刻';
+ $('estimate-range').textContent=m.range_seconds?(m.status==='paused'?'若恢复且模型资金可用：':'近期速度情景范围：')+duration(m.range_seconds[0])+' – '+duration(m.range_seconds[1]):m.label;
+ $('cadence').textContent=m.median_spend==null?'尚未建立节奏':n(m.median_spend)+' '+m.currency+' / 笔';
+ $('cadence-detail').textContent=m.median_interval_seconds==null?'至少需要新一段5笔回购样本':'间隔约 '+m.median_interval_seconds+' 秒 · 每小时约 '+n(m.spend_per_hour)+' '+m.currency;
+ $('typical-tokens').textContent=m.median_tokens==null?'':'典型到手 '+n(m.median_tokens)+' '+r.project.symbol+' / 笔（随价格波动）';
+ $('confidence').textContent=(m.status==='paused'?'历史节奏':'')+m.confidence+' · 基准近 '+(m.used_samples||Math.min(20,m.phase_samples||m.samples))+' 笔'+(m.tax_still_collecting?' · 税期未结束，资金仍可能新增':'');
+ $('budget').textContent=n(m.budget_gap)+' '+m.currency;
+ $('budget-detail').textContent=m.equivalent_batches==null?m.budget_basis:'等价约 '+Number(m.equivalent_batches).toFixed(2)+' 笔近期典型回购；非实际可用资金';
+ $('buyback-times').textContent=m.first?'首笔 '+m.first+' · 末笔 '+m.last+' · 已观察回购跨度 '+duration(m.elapsed_seconds):'尚未观察到回购';
+}
+function renderEvents(r){let events=r.rhythm_events||[];$('events').replaceChildren();$('event-count').textContent='（最近'+events.length+'条）';for(let e of events){let tr=document.createElement('tr');for(let [i,text] of [e.time,e.type,e.message,e.delivery].entries()){let td=document.createElement('td');td.textContent=text;if(i===2)td.className='detail';tr.append(td)}$('events').append(tr)}if(!events.length){let tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent='暂无明显节奏变化；检测失败不会被当作回购暂停';tr.append(td);$('events').append(tr)}}
+function render(r,id){current=r;let t=r.totals,w=r.window,p=r.project;$('result').style.display='block';$('blank').style.display='none';$('name').textContent=p.name+' · '+p.symbol;$('chain').textContent=p.chain;$('window').textContent=w.side+'狙击税 / 总'+w.duration_minutes+'分钟 / '+w.start+' → '+w.end+'（北京）';$('snapshot').textContent=(w.finished?'税期已结束':'税期进行中')+' · 数据截至 '+w.snapshot+' · 区块 '+w.snapshot_block;$('tax').textContent=n(t.tax_received);$('taxunit').textContent=t.currency+' · '+t.tax_transfers+'笔实收转账';$('spent').textContent=n(t.buyback_spent);$('spentunit').textContent=t.currency+' · '+t.buybacks+'笔回购，含手续费';$('tokens').textContent=n(t.bought_tokens);$('tokenunit').textContent=p.symbol+' · 仅统计钱包主动买入';$('notes').replaceChildren();let texts=[...r.warnings];if(r.buyback_model)texts.unshift('预估说明 / 风险提示：'+r.buyback_model.disclaimer);if(Number(t.late_received)>0)texts.unshift('税期外关联入账：'+n(t.late_received)+' '+t.currency+'（未并入上方税收）');for(let text of texts){let p=document.createElement('p');p.textContent=text;$('notes').append(p)}$('csv').href='/api/jobs/'+id+'/csv';$('rhythm-csv').href='/api/jobs/'+id+'/rhythm.csv';renderModel(r);renderEvents(r);renderRows()}
+async function monitorUpdate(){
+ if(monitorBusy)return;monitorBusy=true;
+ try{
+  let p=current?current.project:{ca:$('ca').value.trim(),collector:$('collector').value.trim()};
+  let response=await fetch('/api/monitor?'+new URLSearchParams({ca:p.ca,collector:p.collector})),d=await response.json();
+  if(!response.ok)throw Error(d.error);
+  if(current&&(current.project.ca.toLowerCase()!==p.ca.toLowerCase()||current.project.collector.toLowerCase()!==p.collector.toLowerCase()))return;
+  monitorEnabled=d.enabled;$('monitor-toggle').disabled=!d.result;$('monitor-toggle').textContent=d.enabled?'暂停节奏监控':'开启节奏监控';
+  $('monitor-status').textContent=(d.enabled?'已开启 · 每'+d.interval+'秒检查':'已暂停检测')+' · '+(d.feishu_configured?'飞书已配置':'飞书未配置，提醒暂不发送')+' · 统计程序须保持运行'+(d.error?' · 检测失败，当前为旧快照：'+d.error:'');
+  if(d.result){if(!current||!current.buyback_model||current.window.snapshot!==d.result.window.snapshot)render(d.result,d.id);else{current.rhythm_events=d.result.rhythm_events;renderEvents(current);$('rhythm-csv').href='/api/jobs/'+d.id+'/rhythm.csv'}}
+ }catch(e){$('monitor-status').textContent='无法连接统计程序：'+e.message+'；当前显示旧快照，不据此判断回购暂停'}finally{monitorBusy=false}
+}
+$('monitor-toggle').onclick=async()=>{if(!current)return;$('monitor-toggle').disabled=true;try{let p=current.project,r=await fetch('/api/monitor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ca:p.ca,collector:p.collector,enabled:!monitorEnabled})}),d=await r.json();if(!r.ok)throw Error(d.error);await monitorUpdate()}catch(e){status(e.message,true)}finally{$('monitor-toggle').disabled=false}};
+document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));if(current)renderRows()});
+async function queryStats(){
+ if($('submit').disabled)return;$('submit').disabled=true;status('正在连接链节点…',false,true);
+ try{
+  let response=await fetch('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ca:$('ca').value.trim(),collector:$('collector').value.trim()})}),d=await response.json();
+  if(!response.ok)throw Error(d.error);
+  while(true){
+   await new Promise(resolve=>setTimeout(resolve,1500));let reply=await fetch('/api/jobs/'+d.id),j=await reply.json();
+   if(!reply.ok)throw Error(j.error);if(j.status==='error')throw Error(j.error);
+   if(j.status==='done'){render(j.result,d.id);await monitorUpdate();status(monitorEnabled?'查询完成 · 60秒节奏检测已开启，变化提醒会去重':'查询完成 · 监控开关保持暂停');break}
+   status(j.progress,false,true);
+  }
+ }catch(e){status(e.message,true)}finally{$('submit').disabled=false}
+};
+$('query').onsubmit=e=>{e.preventDefault();queryStats()};
+$('submit').onclick=e=>{e.preventDefault();queryStats()};
+(async()=>{try{let r=await fetch('/api/saved'),d=await r.json();if(d.result){render(d.result,d.id);status('已显示 Arvo 保存结果；节奏监控开启时会自动刷新')}}catch(e){/* Saved report is optional. */}await monitorUpdate()})();setInterval(monitorUpdate,15000);
+</script></body></html>

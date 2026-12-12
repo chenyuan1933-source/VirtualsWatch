@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+cache.sqlite3*
+rhythm.sqlite3*
+reports/
+.DS_Store
